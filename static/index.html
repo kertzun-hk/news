@@ -42,6 +42,12 @@ article p{margin:4px 0}
   <p><a href="https://www.bbc.co.uk/iplayer/live/bbcnews" target="_blank" rel="noopener">▶ Watch BBC News live on iPlayer</a><br>
   <span class="muted">Opens the BBC site. In the UK you need a TV Licence to watch live.</span></p>
   <nav id="topics"></nav>
+  <div id="pins" hidden>
+    <form id="pinForm"><input id="pinUrl" type="url" required aria-label="BBC live page link" placeholder="Paste a BBC live link">
+      <input id="pinTitle" aria-label="Headline" placeholder="Headline (optional)"><button>Pin</button></form>
+    <p class="muted">Pins are saved in this browser only.</p>
+    <div id="pinList"></div>
+  </div>
   <div id="news" aria-live="polite">Loading…</div>
   <p><a href="https://www.bbc.co.uk/news" target="_blank" rel="noopener">See all top and live stories on BBC News</a></p>
   <p class="muted">News: BBC News RSS feeds</p>
@@ -83,9 +89,32 @@ async function loadWeather(params){
   } catch (e) { if (mine === wxRequest) box.replaceChildren(el("div", e.message, "warn")); }
 }
 
+const BBC_LIVE = /^https:\/\/www\.bbc\.(co\.uk|com)\/news\/live\/[\w-]+/;
+function getPins(){ try { return JSON.parse(store.get("pins")) || [] } catch { return [] } }
+function savePins(pins){ store.set("pins", JSON.stringify(pins)); showPins(pins); }
+function showPins(pins = getPins()){
+  $("pinList").replaceChildren(...pins.map(p => {
+    const art = el("article"), a = el("a", p.title), x = el("button", "Remove");
+    a.href = p.url; a.target = "_blank"; a.rel = "noopener";
+    x.onclick = () => savePins(getPins().filter(q => q.url !== p.url));
+    art.append(el("div", "Pinned", "muted"), a, el("p"), x);
+    return art;
+  }));
+}
+$("pinForm").onsubmit = e => {
+  e.preventDefault();
+  const url = $("pinUrl").value.trim();
+  $("pinUrl").setCustomValidity(BBC_LIVE.test(url) ? "" : "Paste a link starting https://www.bbc.co.uk/news/live/");
+  if (!$("pinForm").reportValidity()) return;
+  savePins([{url, title: $("pinTitle").value.trim() || "BBC live coverage"}, ...getPins().filter(q => q.url !== url)]);
+  $("pinForm").reset();
+};
+$("pinUrl").oninput = () => $("pinUrl").setCustomValidity("");
 let newsRequest = 0, topic = "top";
 async function loadNews(){
   const mine = ++newsRequest, box = $("news");
+  $("pins").hidden = topic !== "live";
+  if (topic === "live") showPins();
   for (const b of $("topics").children) b.setAttribute("aria-pressed", b.dataset.topic === topic);
   try {
     const items = await api("/api/news?topic=" + topic);

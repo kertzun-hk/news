@@ -95,14 +95,31 @@ def weather_for(query):
     return {**result, "location": name or result["location"]}
 
 
+def live_news():
+    """Live coverage pages currently listed in any of the feeds."""
+    found, loaded = {}, 0
+    for topic in FEEDS:
+        try:
+            items = news_for(topic)
+        except Exception:
+            continue
+        loaded += 1
+        for item in items:
+            if "/live/" in item["link"]:
+                found.setdefault(item["link"].split("?")[0], item)
+    if not loaded:
+        raise OSError("No news feed could be loaded")
+    return list(found.values())
+
+
 def news_for(topic):
     def load():
         with urllib.request.urlopen(FEEDS[topic], timeout=10) as r:
             root = ET.fromstring(r.read())
         return [{"title": i.findtext("title", ""), "summary": i.findtext("description", ""),
                  "link": i.findtext("link", ""), "published": i.findtext("pubDate", "")}
-                for i in root.iter("item")][:15]
-    return cached(("news", topic), 600, load)
+                for i in root.iter("item")]
+    return cached(("news", topic), 600, load)[:30]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, weather_for(query))
             if url.path == "/api/news":
                 topic = query.get("topic", ["top"])[0]
+                if topic == "live":
+                    return self.send(200, live_news())
                 if topic in FEEDS:
                     return self.send(200, news_for(topic))
             self.send(404, {"error": "Not found"})

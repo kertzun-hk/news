@@ -39,6 +39,8 @@ article p{margin:4px 0}
 </section>
 <section>
   <h1>News</h1>
+  <p><a href="https://www.bbc.co.uk/iplayer/live/bbcnews" target="_blank" rel="noopener">▶ Watch BBC News live on iPlayer</a><br>
+  <span class="muted">Opens the BBC site. In the UK you need a TV Licence to watch live.</span></p>
   <nav id="topics"></nav>
   <div id="news" aria-live="polite">Loading…</div>
   <p class="muted">News: BBC News RSS feeds</p>
@@ -87,6 +89,7 @@ async function loadNews(){
   try {
     const items = await api("/api/news?topic=" + topic);
     if (mine !== newsRequest) return;
+    if (!items.length) { box.replaceChildren(el("p", "No live coverage in the feeds right now.", "muted")); return; }
     box.replaceChildren(...items.map(i => {
       const art = el("article"), a = el("a", i.title);
       if (/^https?:\/\//.test(i.link)) { a.href = i.link; a.target = "_blank"; a.rel = "noopener"; }
@@ -96,7 +99,7 @@ async function loadNews(){
   } catch (e) { if (mine === newsRequest) box.replaceChildren(el("div", e.message, "warn")); }
 }
 
-for (const [id, label] of [["top","Top"],["uk","UK"],["world","World"],["business","Business"],["technology","Tech"]]) {
+for (const [id, label] of [["top","Top"],["live","Live"],["uk","UK"],["world","World"],["business","Business"],["technology","Tech"]]) {
   const b = el("button", label); b.dataset.topic = id; b.onclick = () => { topic = id; $("news").textContent = "Loading…"; loadNews(); }; $("topics").append(b);
 }
 $("search").onsubmit = e => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return; const p = "q=" + encodeURIComponent(q); store.set("place", p); loadWeather(p); };

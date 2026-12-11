@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>News and Weather</title>
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#14202e;--muted:#5b6978;--accent:#0b5cab}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1620;--card:#1a2431;--ink:#e8eef5;--muted:#9aa9ba;--accent:#78b7ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:16px;display:grid;gap:16px}
+@media (min-width:760px){main{grid-template-columns:1fr 1fr;align-items:start}}
+section{background:var(--card);border-radius:14px;padding:16px;min-width:0}
+h1{font-size:1.2rem;margin:0 0 12px}h2{font-size:.95rem;margin:18px 0 6px}
+form,nav{display:flex;gap:6px;flex-wrap:wrap}
+input{flex:1;min-width:0}
+input,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--muted);background:var(--card);color:var(--ink)}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--card)}
+.temp{font-size:3.2rem;font-weight:700;line-height:1.1}
+.muted{color:var(--muted);font-size:.85rem}
+.warn{border:1px solid #c77700;border-radius:8px;padding:8px;margin-top:10px;font-size:.9rem}
+.hours{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.hours div{flex:0 0 76px;text-align:center;font-size:.85rem}
+.row{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--bg)}
+article{padding:10px 0;border-top:1px solid var(--bg)}
+a{color:var(--accent);font-weight:600;text-decoration:none}
+article p{margin:4px 0}
+</style>
+</head>
+<body>
+<main>
+<section>
+  <h1>Weather</h1>
+  <form id="search"><input id="q" aria-label="Town or UK postcode" placeholder="Town or UK postcode">
+    <button>Search</button><button type="button" id="here">Use my location</button></form>
+  <div id="weather" aria-live="polite">Loading…</div>
+  <p class="muted">Weather data: Met Office</p>
+</section>
+<section>
+  <h1>News</h1>
+  <nav id="topics"></nav>
+  <div id="news" aria-live="polite">Loading…</div>
+  <p class="muted">News: BBC News RSS feeds</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const v = x => x ?? "–";
+const store = { get(k){ try { return localStorage.getItem(k) } catch { return null } }, set(k,x){ try { localStorage.setItem(k,x) } catch {} } };
+const fmt = (d, o) => new Date(d).toLocaleString("en-GB", { timeZone: "Europe/London", ...o });
+async function api(url){ const r = await fetch(url); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; }
+
+let wxRequest = 0, lastWx = "";
+async function loadWeather(params){
+  const mine = ++wxRequest, box = $("weather");
+  lastWx = params;
+  try {
+    const w = await api("/api/weather?" + params);
+    if (mine !== wxRequest) return;
+    const n = w.now;
+    box.replaceChildren(
+      ...(w.sample ? [el("div", "Sample data, not a real forecast. Set your Met Office API key to see live weather.", "warn")] : []),
+      el("h2", w.location), el("div", `${v(n.temp_c)}°C`, "temp"),
+      el("div", `${n.summary} · feels like ${v(n.feels_like_c)}°C`),
+      el("div", `Rain ${v(n.rain_chance_pct)}% · wind ${v(n.wind_mph)} mph`, "muted"));
+    const hours = el("div", null, "hours");
+    for (const h of w.next_hours) {
+      const c = el("div");
+      c.append(el("div", fmt(h.time, {hour:"2-digit", minute:"2-digit"}), "muted"), el("strong", `${v(h.temp_c)}°`), el("div", h.summary), el("div", `${v(h.rain_chance_pct)}% rain`, "muted"));
+      hours.append(c);
+    }
+    box.append(el("h2", "Next 12 hours"), hours, el("h2", "Daily"));
+    for (const d of w.days) {
+      const row = el("div", null, "row");
+      row.append(el("span", fmt(d.date, {weekday:"short", day:"numeric", month:"short"})), el("span", d.summary, "muted"), el("span", `${v(d.high_c)}° / ${v(d.low_c)}°`));
+      box.append(row);
+    }
+  } catch (e) { if (mine === wxRequest) box.replaceChildren(el("div", e.message, "warn")); }
+}
+
+let newsRequest = 0, topic = "top";
+async function loadNews(){
+  const mine = ++newsRequest, box = $("news");
+  for (const b of $("topics").children) b.setAttribute("aria-pressed", b.dataset.topic === topic);
+  try {
+    const items = await api("/api/news?topic=" + topic);
+    if (mine !== newsRequest) return;
+    box.replaceChildren(...items.map(i => {
+      const art = el("article"), a = el("a", i.title);
+      if (/^https?:\/\//.test(i.link)) { a.href = i.link; a.target = "_blank"; a.rel = "noopener"; }
+      art.append(a, el("p", i.summary), el("div", i.published ? fmt(i.published, {weekday:"short", hour:"2-digit", minute:"2-digit"}) : "", "muted"));
+      return art;
+    }));
+  } catch (e) { if (mine === newsRequest) box.replaceChildren(el("div", e.message, "warn")); }
+}
+
+for (const [id, label] of [["top","Top"],["uk","UK"],["world","World"],["business","Business"],["technology","Tech"]]) {
+  const b = el("button", label); b.dataset.topic = id; b.onclick = () => { topic = id; $("news").textContent = "Loading…"; loadNews(); }; $("topics").append(b);
+}
+$("search").onsubmit = e => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return; const p = "q=" + encodeURIComponent(q); store.set("place", p); loadWeather(p); };
+$("here").onclick = () => navigator.geolocation.getCurrentPosition(
+  p => { const s = `lat=${p.coords.latitude.toFixed(2)}&lon=${p.coords.longitude.toFixed(2)}`; store.set("place", s); loadWeather(s); },
+  () => $("weather").replaceChildren(el("div", "Could not get your location. Search for a town instead.", "warn")));
+loadWeather(store.get("place") || ""); loadNews();
+setInterval(() => { loadWeather(lastWx); loadNews(); }, 15 * 60 * 1000);
+</script>
+</body>
+</html>
